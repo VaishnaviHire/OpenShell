@@ -21,12 +21,19 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: keda.prometheus.serverAddress must be a Prometheus HTTP(S) URL
-  - it: requires the metrics endpoint
+  - it: requires a gateway Deployment for KEDA autoscaling
     set:
-      metrics.enabled: false
+      gateway.workload.kind: statefulset
+      gateway.workload.allowMultiReplicaStatefulSet: true
     asserts:
       - failedTemplate:
-          errorMessage: KEDA autoscaling requires metrics.enabled = true
+          errorMessage: KEDA autoscaling requires gateway.workload.kind = deployment
+  - it: requires the metrics endpoint
+    set:
+      gateway.metrics.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: KEDA autoscaling requires gateway.metrics.enabled = true
   - it: rejects an allocation target above one hundred percent
     set:
       gateway.autoscaling.targetCapacityUtilizationPercentage: 101

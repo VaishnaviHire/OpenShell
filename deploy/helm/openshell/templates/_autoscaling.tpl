@@ -138,7 +138,7 @@ Name of the value that sets the largest replica count, for error messages.
 {{- if eq $c.provider "keda" -}}
 {{- $usesKeda = true -}}
 {{- if ne $c.kind "Deployment" -}}
-{{- fail "KEDA autoscaling requires workload.kind = deployment" -}}
+{{- fail "KEDA autoscaling requires gateway.workload.kind = deployment" -}}
 {{- end -}}
 {{- if or $c.sharedSupervisor (include "openshell.capacityScalingEnabled" (dict "root" $root "settings" $a)) -}}
 {{- $target := include "openshell.wholeNumber" (get $a "targetCapacityUtilizationPercentage") -}}
@@ -158,7 +158,7 @@ Name of the value that sets the largest replica count, for error messages.
 {{- end -}}
 {{- if $usesKeda -}}
 {{- if not (include "openshell.metricsEnabled" .) -}}
-{{- fail "KEDA autoscaling requires metrics.enabled = true" -}}
+{{- fail "KEDA autoscaling requires gateway.metrics.enabled = true" -}}
 {{- end -}}
 {{- $keda := .Values.keda -}}
 {{- if not (regexMatch "^https?://[^[:space:]]+$" $keda.prometheus.serverAddress) -}}
