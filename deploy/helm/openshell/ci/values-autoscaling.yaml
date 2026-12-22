@@ -13,6 +13,10 @@ gateway:
     minReplicas: 2
     maxReplicas: 4
     targetCPUUtilizationPercentage: 80
+    # Render-only placeholder: the gateway exports no metric by this name. It
+    # checks that the chart passes a Pods metric to the HPA unchanged. An HPA
+    # skips scale-down while any of its metrics is unavailable, so drop it for a
+    # runtime test with metrics-server only: --set gateway.autoscaling.metrics=null.
     metrics:
     - type: Pods
       pods:

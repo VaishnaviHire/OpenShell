@@ -110,7 +110,7 @@ fi
 
 # Secrets remain outside the ConfigMap even when their Secret reference is
 # rendered into the workload environment.
-render "${work_dir}/secret-boundary.yaml" --set server.externalDbSecret=parser-database
+render "${work_dir}/secret-boundary.yaml" --set gateway.externalDbSecret=parser-database
 extract_toml "${work_dir}/secret-boundary.yaml" "${work_dir}/secret-boundary.toml"
 if grep -Eqi 'parser-database|postgresql:|password' "${work_dir}/secret-boundary.toml"; then
   echo "gateway.toml contains Secret-backed database material" >&2
@@ -153,7 +153,7 @@ for limits in "1 1" "128 32" "1024 500"; do
   grep -Fx "max_members_per_gateway = ${members}" "${work_dir}/${name}.toml" >/dev/null
 done
 render "${work_dir}/scale-10k.yaml" \
-  --values "${chart}/values-scale-10k.yaml" --set server.externalDbSecret=parser-database
+  --values "${chart}/values-scale-10k.yaml" --set gateway.externalDbSecret=parser-database
 extract_toml "${work_dir}/scale-10k.yaml" "${work_dir}/scale-10k.toml"
 preflight "${work_dir}/scale-10k.toml"
 pool_with() {
