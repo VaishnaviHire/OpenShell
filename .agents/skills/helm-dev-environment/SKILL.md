@@ -701,6 +701,11 @@ above) instead of relying only on `OPENSHELL_GATEWAY_ENDPOINT`; some tests call
 
 Kubernetes E2E runs as testkit suites on the tmachine `ubuntu-k3s` installers;
 see `TESTING.md`.
+The `destructive/kubernetes-component-values-upgrade` suite on `ubuntu-k3s` /
+`k3s-component-values-upgrade` installs the immutable pre-component-values chart,
+upgrades the same release with `--reuse-values`, then `--reset-values -f` canonical
+values. It is a focused old-to-new upgrade check, not a second conformance lane.
+
 The `kubernetes-image-update` test in the `drivers/kubernetes/runtime` suite
 covers combined image, command, environment, and metadata updates with retained
 sandbox, SSH, and PVC identities, and checks the new argv and environment on the
