@@ -84,9 +84,15 @@ SPDX-License-Identifier: Apache-2.0 */}}
 {{- end -}}
 {{- $gatewayConfig := get $effective "gatewayConfig" | default dict -}}
 {{- if not (kindIs "map" $gatewayConfig) -}}{{- $gatewayConfig = dict -}}{{- end -}}
+{{- $rawGatewayConfig := dict -}}
+{{- if and (hasKey $raw "gatewayConfig") (kindIs "map" (get $raw "gatewayConfig")) -}}
+  {{- $rawGatewayConfig = get $raw "gatewayConfig" -}}
+{{- end -}}
+{{- $legacyNumericFields := dict "queue_capacity" true "queue_max_bytes" true "max_files" true "grpc_rate_limit_requests" true "grpc_rate_limit_window_seconds" true -}}
 {{- $rawServer := get $raw "server" | default dict -}}
 {{- $rawOcsf := get $rawServer "ocsfLog" | default dict -}}
-{{- $ocsfEnabled := and (kindIs "map" $rawOcsf) (kindIs "bool" (get $rawOcsf "enabled")) (get $rawOcsf "enabled") -}}
+{{- $explicitEmptyOcsf := and (hasKey $rawGatewayConfig "openshell.gateway.ocsf_log") (kindIs "map" (get $rawGatewayConfig "openshell.gateway.ocsf_log")) (eq (len (get $rawGatewayConfig "openshell.gateway.ocsf_log")) 0) -}}
+{{- $ocsfEnabled := and (not $explicitEmptyOcsf) (kindIs "map" $rawOcsf) (kindIs "bool" (get $rawOcsf "enabled")) (get $rawOcsf "enabled") -}}
 {{- $oidcIssuer := include "openshell.values.read" (list $raw "server.oidc.issuer") | fromJson -}}
 {{- $oidcActive := and $oidcIssuer.found (kindIs "string" $oidcIssuer.value) (ne (toString $oidcIssuer.value) "") -}}
 {{- $otlpEndpoint := include "openshell.values.read" (list $raw "server.otlp.endpoint") | fromJson -}}
@@ -94,16 +100,22 @@ SPDX-License-Identifier: Apache-2.0 */}}
 {{- $rawVaultEnabled := include "openshell.values.read" (list $raw "server.credentialDrivers.vault.enabled") | fromJson -}}
 {{- $vaultActive := and $rawVaultEnabled.found (kindIs "bool" $rawVaultEnabled.value) $rawVaultEnabled.value -}}
 {{- range $legacy, $target := $runtimeAliases -}}
+  {{- $rawTable := get $rawGatewayConfig $target.table -}}
+  {{- $explicitEmptyTable := and (kindIs "map" $rawGatewayConfig) (hasKey $rawGatewayConfig $target.table) (kindIs "map" $rawTable) (eq (len $rawTable) 0) -}}
   {{- if or (not (hasPrefix "server.ocsfLog." $legacy)) $ocsfEnabled -}}
   {{- $oldRaw := include "openshell.values.read" (list $raw $legacy) | fromJson -}}
   {{- $emptyString := and $oldRaw.found (kindIs "string" $oldRaw.value) (eq (toString $oldRaw.value) "") -}}
   {{- $inactiveLegacy := or (and (hasPrefix "server.oidc." $legacy) (not $oidcActive)) (and (hasPrefix "server.otlp." $legacy) (not $otlpActive)) (and (hasPrefix "server.credentialDrivers.vault." $legacy) (not $vaultActive)) -}}
-  {{- if and $oldRaw.found (not $emptyString) (not $inactiveLegacy) -}}
+  {{- if and $oldRaw.found (not $emptyString) (not $inactiveLegacy) (not $explicitEmptyTable) -}}
     {{- $warnings = append $warnings (printf "%s -> gatewayConfig[%q].%s" $legacy $target.table $target.field) -}}
     {{- $table := get $gatewayConfig $target.table | default dict -}}
     {{- if not (kindIs "map" $table) -}}{{- $table = dict -}}{{- end -}}
     {{- if or (not (hasKey $table $target.field)) (eq (get $table $target.field) nil) -}}
-      {{- $_ := set $table $target.field $oldRaw.value -}}
+      {{- $copied := $oldRaw.value -}}
+      {{- if hasKey $legacyNumericFields $target.field -}}
+        {{- $copied = int $oldRaw.value -}}
+      {{- end -}}
+      {{- $_ := set $table $target.field $copied -}}
       {{- $_ := set $gatewayConfig $target.table $table -}}
     {{- end -}}
   {{- end -}}
@@ -168,7 +180,8 @@ SPDX-License-Identifier: Apache-2.0 */}}
   {{- $_ := set $gatewayConfig "openshell.gateway" $gatewayTable -}}
 {{- end -}}
 {{- $oidcSkipEmpty := dict "roles_claim" true "admin_role" true "user_role" true "scopes_claim" true -}}
-{{- if hasKey $gatewayConfig "openshell.gateway.oidc" -}}
+{{- $explicitEmptyOidc := and (hasKey $rawGatewayConfig "openshell.gateway.oidc") (kindIs "map" (get $rawGatewayConfig "openshell.gateway.oidc")) (eq (len (get $rawGatewayConfig "openshell.gateway.oidc")) 0) -}}
+{{- if and (not $explicitEmptyOidc) (hasKey $gatewayConfig "openshell.gateway.oidc") -}}
   {{- range $legacy, $target := $runtimeAliases -}}
     {{- if hasPrefix "server.oidc." $legacy -}}
       {{- $fromEffective := include "openshell.values.read" (list $effective $legacy) | fromJson -}}
@@ -187,7 +200,8 @@ SPDX-License-Identifier: Apache-2.0 */}}
 {{- end -}}
 {{- $selectedDrivers := get $gatewayTable "credential_drivers" | default list -}}
 {{- $vaultSkipEmpty := dict "token_path" true "timeout_secs" true -}}
-{{- if has "vault" $selectedDrivers -}}
+{{- $explicitEmptyVault := and (hasKey $rawGatewayConfig "openshell.credential_drivers.vault") (kindIs "map" (get $rawGatewayConfig "openshell.credential_drivers.vault")) (eq (len (get $rawGatewayConfig "openshell.credential_drivers.vault")) 0) -}}
+{{- if and (not $explicitEmptyVault) (has "vault" $selectedDrivers) -}}
   {{- range $legacy, $target := $runtimeAliases -}}
     {{- if hasPrefix "server.credentialDrivers.vault." $legacy -}}
       {{- $fromEffective := include "openshell.values.read" (list $effective $legacy) | fromJson -}}
@@ -202,6 +216,12 @@ SPDX-License-Identifier: Apache-2.0 */}}
         {{- end -}}
       {{- end -}}
     {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- range $legacy, $target := $runtimeAliases -}}
+  {{- $rawTable := get $rawGatewayConfig $target.table -}}
+  {{- if and (hasKey $rawGatewayConfig $target.table) (kindIs "map" $rawTable) (eq (len $rawTable) 0) -}}
+    {{- $_ := unset $gatewayConfig $target.table -}}
   {{- end -}}
 {{- end -}}
 {{- $_ := set $effective "gatewayConfig" $gatewayConfig -}}

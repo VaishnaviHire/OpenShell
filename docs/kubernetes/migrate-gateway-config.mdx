@@ -31,9 +31,11 @@ not write deprecated keys back into the legacy `server` shape.
 
 When both forms set the same field, the canonical value wins. Maps merge
 entry by entry, lists replace whole lists, and explicit empty maps or lists
-clear legacy values. `false`, zero, and empty strings retain their meaning and
-are not replaced by chart defaults. Null canonical values inherit the legacy
-override or the chart default.
+clear legacy values. An empty table such as
+`gatewayConfig["openshell.gateway.auth"]: {}` skips alias fill for that table
+only. `false`, zero, and empty strings retain their meaning and are not
+replaced by chart defaults. Null canonical values inherit the legacy override
+or the chart default.
 
 Runtime images and proxy settings may be migrated incrementally. Kubernetes
 pull policy spellings such as `Always` are accepted aliases and normalize to
@@ -128,14 +130,16 @@ including resource requests/limits and token automount `false`.
 `gateway.serviceAccount`, `supervisor.serviceAccount`, and `sandbox.serviceAccount`
 accept `create`, `name`, `labels`, and `annotations`. `create: false` selects an
 existing account; an empty name selects `default`. `create: true` generates a name
-when omitted. Supervisor accounts receive no gateway RBAC, and token automount
-defaults to `false`. Sandbox workloads always disable token automount and use a
-scoped projected bootstrap token; setting their automount override to `true` is
-rejected. In managed workspace mode, the driver provisions the named sandbox
-account in each workspace namespace; provision custom metadata there separately.
-With externally managed workspaces, provision the named account in each workspace
-namespace. `workspaceResources.enabled=false` disables Helm's sandbox account
-creation along with its other workspace resources.
+when omitted. Supervisor accounts receive no gateway RBAC. Token automount stays
+`false` because supervisors use a scoped projected identity token and sandbox
+workloads use a scoped projected bootstrap token; setting either automount override
+to `true` is rejected by the chart templates, not by Helm JSON Schema. Neither
+this chart nor `openshell-workspace` ships `values.schema.json` yet; [#6500](https://github.com/ai-openshell/openshell/issues/6500)
+tracks adding a separate schema file for each chart. In managed workspace mode, the
+driver provisions the named sandbox account in each workspace namespace; provision
+custom metadata there separately. With externally managed workspaces, provision the
+named account in each workspace namespace. `workspaceResources.enabled=false`
+disables Helm's sandbox account creation along with its other workspace resources.
 
 Export stored overrides before upgrading:
 

@@ -313,7 +313,7 @@ helm upgrade openshell \
   --version <version> \
   --namespace openshell \
   --set 'gatewayConfig.openshell\.gateway.name=gateway-a' \
-  --set gatewayConfig["openshell.gateway"].service_hostname_format=hashed
+  --set 'gatewayConfig.openshell\.gateway.service_hostname_format=hashed'
 ```
 
 With a routing name set, each gateway emits opaque, fixed-length hashed

@@ -16,7 +16,7 @@ supervisor:
     runAsGroup: null
     fsGroup: null
 gateway:
-  podSecurityContext: null
+  podSecurityContext: {}
   securityContext:
     runAsNonRoot: true
     runAsUser: null

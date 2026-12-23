@@ -176,4 +176,35 @@ for invalid in "max_instances_per_member = 0" "max_instances_per_member = 1025" 
   grep -F 'category=malformed' "${work_dir}/pool-edited.err" >/dev/null
 done
 
+# Quoted legacy OCSF and gRPC rate-limit numbers follow the 50475eec5
+# conversions: the rendered TOML must be integers the loader accepts.
+render "${work_dir}/legacy-numeric.yaml" \
+  --values "${chart}/tests/fixtures/parser-legacy-numeric-values.yaml"
+extract_toml "${work_dir}/legacy-numeric.yaml" "${work_dir}/legacy-numeric.toml"
+preflight "${work_dir}/legacy-numeric.toml"
+for line in "queue_capacity = 20000" "queue_max_bytes = 33554432" "max_files = 14" \
+  "grpc_rate_limit_requests = 120" "grpc_rate_limit_window_seconds = 60"; do
+  grep -Fx "${line}" "${work_dir}/legacy-numeric.toml" >/dev/null
+done
+if grep -Eq 'queue_capacity = "20000"|grpc_rate_limit_requests = "120"' \
+  "${work_dir}/legacy-numeric.toml"; then
+  echo "legacy quoted numerics must render as TOML integers" >&2
+  exit 1
+fi
+
+# Canonical quoted numbers stay strings. Do not coerce them, and do not treat
+# loader rejection of those strings as a chart serialization failure.
+render "${work_dir}/canonical-numeric.yaml" \
+  --values "${chart}/tests/fixtures/parser-canonical-numeric-values.yaml"
+extract_toml "${work_dir}/canonical-numeric.yaml" "${work_dir}/canonical-numeric.toml"
+for line in 'queue_capacity = "20000"' 'queue_max_bytes = "33554432"' 'max_files = "14"' \
+  'grpc_rate_limit_requests = "120"' 'grpc_rate_limit_window_seconds = "60"'; do
+  grep -Fx "${line}" "${work_dir}/canonical-numeric.toml" >/dev/null
+done
+if grep -Eq '^queue_capacity = 20000$|^grpc_rate_limit_requests = 120$' \
+  "${work_dir}/canonical-numeric.toml"; then
+  echo "canonical quoted numerics must not be coerced to TOML integers" >&2
+  exit 1
+fi
+
 echo "rendered gateway TOML passed Rust loader validation"

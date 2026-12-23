@@ -100,9 +100,12 @@ Top-level lists represent TOML arrays of tables and preserve their YAML order. *
 {{- define "openshell.gatewayConfigToml" -}}
 {{- $root := . -}}
 {{- $config := deepCopy (.Values.gatewayConfig | default dict) -}}
+{{- $openshellMeta := get $config "openshell" | default dict -}}
+{{- if not (kindIs "map" $openshellMeta) -}}{{- $openshellMeta = dict -}}{{- end -}}
+{{- if not (hasKey $openshellMeta "version") -}}{{- $_ := set $openshellMeta "version" 2 -}}{{- end -}}
+{{- $_ := set $config "openshell" $openshellMeta -}}
 {{- $gateway := get $config "openshell.gateway" | default dict -}}
-{{/* Keep the Kubernetes routing default when saved values omit it or use null.
-Keep this default in sync with gatewayConfig."openshell.gateway".enable_gateway_service_routing in values.yaml. */}}
+{{/* Keep the Kubernetes routing default when saved values omit it or use null. */}}
 {{- if or (not (hasKey $gateway "enable_gateway_service_routing")) (eq (get $gateway "enable_gateway_service_routing") nil) -}}
 {{- $_ := set $gateway "enable_gateway_service_routing" false -}}
 {{- end -}}
@@ -146,7 +149,9 @@ Keep this default in sync with gatewayConfig."openshell.gateway".enable_gateway_
 {{- $_ := set $config "openshell.drivers.kubernetes.managed_ssh_ingress" (dict "enabled" .Values.sandbox.networkPolicy.enabled "gateway_namespace" .Release.Namespace "gateway_pod_selector" (dict "app.kubernetes.io/name" (include "openshell.name" .) "app.kubernetes.io/instance" .Release.Name)) -}}
 {{- end -}}
 {{- $oidcConfig := get $config "openshell.gateway.oidc" | default dict -}}
-{{- if or (hasKey $config "openshell.gateway.oidc") (dig "oidc" "caConfigMapName" "" .Values.gateway) -}}
+{{- $oidcIssuer := "" -}}
+{{- if kindIs "map" $oidcConfig -}}{{- $oidcIssuer = dig "issuer" "" $oidcConfig -}}{{- end -}}
+{{- if and (hasKey $config "openshell.gateway.oidc") (ne (toString $oidcIssuer) "") -}}
 {{- if and (dig "oidc" "caConfigMapName" "" .Values.gateway) (not (hasKey $oidcConfig "ca_bundle")) -}}{{- $_ := set $oidcConfig "ca_bundle" "/etc/openshell-tls/oidc-ca/ca.crt" -}}{{- end -}}
 {{- $_ := set $config "openshell.gateway.oidc" $oidcConfig -}}
 {{- end -}}

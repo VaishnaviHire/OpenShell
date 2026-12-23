@@ -742,7 +742,7 @@ If you run suites against a Skaffold cluster, make sure the chart has
 HOST_GATEWAY_IP="${HOST_GATEWAY_IP:?set host gateway IP}"
 KUBECONFIG=kubeconfig helm upgrade openshell deploy/helm/openshell \
   --namespace openshell --reuse-values \
-  --set "gatewayConfig["openshell.drivers.kubernetes"].host_gateway_ip=${HOST_GATEWAY_IP}" \
+  --set "gatewayConfig.openshell\.drivers\.kubernetes.host_gateway_ip=${HOST_GATEWAY_IP}" \
   --wait --timeout 5m
 ```
 

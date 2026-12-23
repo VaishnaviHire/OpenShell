@@ -1018,6 +1018,18 @@ tests:
             name: OTEL_TRACES_SAMPLER
             value: parentbased_traceidratio
 
+  - it: does not mount an OIDC CA without an issuer
+    template: templates/statefulset.yaml
+    set:
+      gateway:
+        oidc:
+          caConfigMapName: openshell-oidc-ca
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: oidc-ca
+
   - it: mounts the OIDC CA bundle when TLS is disabled
     template: templates/statefulset.yaml
     set:
@@ -1338,6 +1350,133 @@ tests:
       - matchRegex:
           path: data["gateway.toml"]
           pattern: '(?ms)\[openshell\.gateway\.auth\].*?allow_unauthenticated_users\s*=\s*true'
+
+  - it: keeps the auth alias when gatewayConfig is omitted
+    template: templates/gateway-config.yaml
+    set:
+      server.auth.allowUnauthenticatedUsers: true
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?ms)\[openshell\.gateway\.auth\].*?allow_unauthenticated_users\s*=\s*true'
+
+  - it: keeps the auth alias when gatewayConfig is null
+    template: templates/gateway-config.yaml
+    set:
+      server.auth.allowUnauthenticatedUsers: true
+      gatewayConfig: null
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?ms)\[openshell\.gateway\.auth\].*?allow_unauthenticated_users\s*=\s*true'
+
+  - it: clears the auth alias when that gatewayConfig table is empty
+    template: templates/gateway-config.yaml
+    set:
+      server.auth.allowUnauthenticatedUsers: true
+      gatewayConfig:
+        openshell.gateway.auth: {}
+    asserts:
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '\[openshell\.gateway\.auth\]'
+
+  - it: does not fill an explicit empty OIDC table from the issuer alias
+    template: templates/gateway-config.yaml
+    set:
+      server.oidc.issuer: https://issuer.example.com
+      gatewayConfig:
+        openshell.gateway.oidc: {}
+    asserts:
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '\[openshell\.gateway\.oidc\]'
+
+  - it: does not fill an explicit empty OCSF table from the enablement alias
+    template: templates/gateway-config.yaml
+    set:
+      server.ocsfLog.enabled: true
+      server.ocsfLog.path: /tmp/gateway-ocsf.jsonl
+      gatewayConfig:
+        openshell.gateway.ocsf_log: {}
+    asserts:
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '\[openshell\.gateway\.ocsf_log\]'
+
+  - it: casts quoted legacy OCSF and gRPC rate-limit numbers
+    template: templates/gateway-config.yaml
+    set:
+      server.ocsfLog.enabled: true
+      server.ocsfLog.path: /tmp/gateway-ocsf.jsonl
+      server.ocsfLog.queueCapacity: "20000"
+      server.ocsfLog.queueMaxBytes: "33554432"
+      server.ocsfLog.maxFiles: "14"
+      server.grpcRateLimit.requests: "120"
+      server.grpcRateLimit.windowSeconds: "60"
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^queue_capacity\s*=\s*20000$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^queue_max_bytes\s*=\s*33554432$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^max_files\s*=\s*14$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^grpc_rate_limit_requests\s*=\s*120$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^grpc_rate_limit_window_seconds\s*=\s*60$'
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^queue_capacity\s*=\s*"20000"$'
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^grpc_rate_limit_requests\s*=\s*"120"$'
+
+  - it: leaves quoted canonical OCSF and gRPC rate-limit numbers as strings
+    template: templates/gateway-config.yaml
+    set:
+      gatewayConfig:
+        openshell.gateway:
+          grpc_rate_limit_requests: "120"
+          grpc_rate_limit_window_seconds: "60"
+        openshell.gateway.ocsf_log:
+          path: /tmp/gateway-ocsf.jsonl
+          rotation: daily
+          queue_capacity: "20000"
+          queue_max_bytes: "33554432"
+          max_files: "14"
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^queue_capacity\s*=\s*"20000"$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^queue_max_bytes\s*=\s*"33554432"$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^max_files\s*=\s*"14"$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^grpc_rate_limit_requests\s*=\s*"120"$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^grpc_rate_limit_window_seconds\s*=\s*"60"$'
+
+  - it: does not activate OIDC from a CA ConfigMap alone
+    template: templates/gateway-config.yaml
+    set:
+      gateway:
+        oidc:
+          caConfigMapName: openshell-oidc-ca
+    asserts:
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '\[openshell\.gateway\.oidc\]'
 
   - it: omits the gRPC rate limit by default
     template: templates/gateway-config.yaml

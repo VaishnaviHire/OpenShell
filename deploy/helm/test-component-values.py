@@ -64,6 +64,24 @@ def comparable(docs):
     return sorted(docs, key=lambda d: (d["kind"], d["metadata"]["name"]))
 
 
+def subprocess_render(extra):
+    command = [
+        "helm",
+        "template",
+        "migration",
+        str(CHART),
+        "-n",
+        "migration",
+        "--set",
+        "agentSandbox.preflight.enabled=false",
+        *extra,
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+
+
 class ComponentValues(unittest.TestCase):
     def test_explicit_false_zero_and_empty_string_override_legacy_values(self):
         docs = render(
@@ -573,6 +591,220 @@ class ComponentValues(unittest.TestCase):
                 },
                 chart,
             )
+
+
+
+    def test_default_render_keeps_schema_v2_and_routing_off(self):
+        cfg = config(render({}))
+        self.assertEqual(cfg["openshell"]["version"], 2)
+        self.assertFalse(cfg["openshell"]["gateway"]["enable_gateway_service_routing"])
+        self.assertNotIn("auth", cfg["openshell"]["gateway"])
+
+    def test_explicit_empty_alias_tables_skip_legacy_fallbacks(self):
+        absent = config(render({"server": {"auth": {"allowUnauthenticatedUsers": True}}}))[
+            "openshell"
+        ]["gateway"]
+        self.assertTrue(absent["auth"]["allow_unauthenticated_users"])
+
+        partial = config(
+            render(
+                {
+                    "server": {"auth": {"allowUnauthenticatedUsers": True}},
+                    "gatewayConfig": {"openshell.gateway": {"log_level": "debug"}},
+                }
+            )
+        )["openshell"]["gateway"]
+        self.assertEqual(partial["log_level"], "debug")
+        self.assertTrue(partial["auth"]["allow_unauthenticated_users"])
+
+        table = config(
+            render(
+                {
+                    "server": {"auth": {"allowUnauthenticatedUsers": True}},
+                    "gatewayConfig": {"openshell.gateway.auth": {}},
+                }
+            )
+        )["openshell"]["gateway"]
+        self.assertNotIn("auth", table)
+
+        oidc = config(
+            render(
+                {
+                    "server": {"oidc": {"issuer": "https://issuer.example.com"}},
+                    "gatewayConfig": {"openshell.gateway.oidc": {}},
+                }
+            )
+        )["openshell"]["gateway"]
+        self.assertNotIn("oidc", oidc)
+
+        ocsf = config(
+            render(
+                {
+                    "server": {
+                        "ocsfLog": {
+                            "enabled": True,
+                            "path": "/tmp/gateway-ocsf.jsonl",
+                        }
+                    },
+                    "gatewayConfig": {"openshell.gateway.ocsf_log": {}},
+                }
+            )
+        )["openshell"]["gateway"]
+        self.assertNotIn("ocsf_log", ocsf)
+
+        vault = config(
+            render(
+                {
+                    "server": {
+                        "credentialDrivers": {
+                            "vault": {"enabled": True, "address": "https://vault.example"}
+                        }
+                    },
+                    "gatewayConfig": {"openshell.credential_drivers.vault": {}},
+                }
+            )
+        )
+        vault_table = vault.get("openshell", {}).get("credential_drivers", {}).get("vault", {})
+        self.assertNotIn("address", vault_table)
+
+    def test_legacy_k3s_upgrade_fixture_translates_and_preserves_overrides(self):
+        fixture = yaml.safe_load(
+            (
+                Path(__file__).resolve().parents[2]
+                / "tests/tmachine/ansible/playbooks/files/k3s-values-legacy-baseline.yaml"
+            ).read_text()
+        )
+        values = {
+            "gateway": {
+                "listenAddress": "0.0.0.0",
+                "image": {"tag": "tmachine", "pullPolicy": "Never"},
+            },
+            "sandboxRuntime": fixture["sandboxRuntime"],
+            "supervisor": {
+                "listenAddress": "0.0.0.0",
+                "image": {"tag": "tmachine", "pullPolicy": "never"},
+            },
+            "server": {**fixture["server"], "hostGatewayIP": "10.0.2.15"},
+            "podAnnotations": fixture["podAnnotations"],
+            "pkiInitJob": fixture["pkiInitJob"],
+        }
+        docs = render(values)
+        cfg = config(docs)
+        self.assertEqual(
+            cfg["openshell"]["drivers"]["kubernetes"]["host_gateway_ip"],
+            "10.0.2.15",
+        )
+        self.assertTrue(cfg["openshell"]["gateway"]["auth"]["allow_unauthenticated_users"])
+        annotations = resource(docs, "StatefulSet")["spec"]["template"]["metadata"]["annotations"]
+        self.assertEqual(annotations["openshell.ai/component-values-upgrade"], "baseline")
+        self.assertEqual(
+            resource(docs, "Job", "-certgen")["spec"]["activeDeadlineSeconds"],
+            120,
+        )
+        gw_images = [
+            c["image"]
+            for c in resource(docs, "StatefulSet")["spec"]["template"]["spec"]["containers"]
+        ]
+        self.assertTrue(any(image.endswith(":tmachine") for image in gw_images))
+        self.assertTrue(
+            cfg["openshell"]["drivers"]["kubernetes"]["supervisor_image"].endswith(":tmachine")
+        )
+
+    def test_legacy_ocsf_and_rate_limit_numeric_strings_cast_without_coercing_canonical(self):
+        legacy = config(
+            render(
+                {
+                    "server": {
+                        "ocsfLog": {
+                            "enabled": True,
+                            "path": "/tmp/gateway-ocsf.jsonl",
+                            "queueCapacity": "20000",
+                            "queueMaxBytes": "33554432",
+                            "maxFiles": "14",
+                        },
+                        "grpcRateLimit": {"requests": "120", "windowSeconds": "60"},
+                    }
+                }
+            )
+        )["openshell"]["gateway"]
+        self.assertEqual(legacy["ocsf_log"]["queue_capacity"], 20000)
+        self.assertEqual(legacy["ocsf_log"]["queue_max_bytes"], 33554432)
+        self.assertEqual(legacy["ocsf_log"]["max_files"], 14)
+        self.assertEqual(legacy["grpc_rate_limit_requests"], 120)
+        self.assertEqual(legacy["grpc_rate_limit_window_seconds"], 60)
+
+        canonical = config(
+            render(
+                {
+                    "gatewayConfig": {
+                        "openshell.gateway": {
+                            "grpc_rate_limit_requests": "120",
+                            "grpc_rate_limit_window_seconds": "60",
+                        },
+                        "openshell.gateway.ocsf_log": {
+                            "path": "/tmp/gateway-ocsf.jsonl",
+                            "rotation": "daily",
+                            "queue_capacity": "20000",
+                            "queue_max_bytes": "33554432",
+                            "max_files": "14",
+                        },
+                    }
+                }
+            )
+        )["openshell"]["gateway"]
+        self.assertEqual(canonical["ocsf_log"]["queue_capacity"], "20000")
+        self.assertEqual(canonical["ocsf_log"]["queue_max_bytes"], "33554432")
+        self.assertEqual(canonical["ocsf_log"]["max_files"], "14")
+        self.assertEqual(canonical["grpc_rate_limit_requests"], "120")
+        self.assertEqual(canonical["grpc_rate_limit_window_seconds"], "60")
+
+    def test_oidc_ca_without_issuer_does_not_activate_oidc(self):
+        docs = render({"gateway": {"oidc": {"caConfigMapName": "openshell-oidc-ca"}}})
+        self.assertNotIn("oidc", config(docs)["openshell"]["gateway"])
+        volumes = resource(docs, "StatefulSet")["spec"]["template"]["spec"].get("volumes") or []
+        self.assertFalse(any(v.get("name") == "oidc-ca" for v in volumes))
+
+    def test_oidc_issuer_and_ca_still_mounts(self):
+        docs = render(
+            {
+                "server": {
+                    "oidc": {
+                        "issuer": "https://issuer.example.com",
+                        "caConfigMapName": "openshell-oidc-ca",
+                    }
+                }
+            }
+        )
+        oidc = config(docs)["openshell"]["gateway"]["oidc"]
+        self.assertEqual(oidc["issuer"], "https://issuer.example.com")
+        self.assertEqual(oidc["ca_bundle"], "/etc/openshell-tls/oidc-ca/ca.crt")
+        volumes = resource(docs, "StatefulSet")["spec"]["template"]["spec"]["volumes"]
+        self.assertTrue(any(v.get("name") == "oidc-ca" for v in volumes))
+
+    def test_scc_overlay_omits_gateway_fsgroup(self):
+        overlay = yaml.safe_load((CHART / "ci/values-openshift-scc.yaml").read_text())
+        spec = resource(render(overlay), "StatefulSet")["spec"]["template"]["spec"]
+        self.assertNotIn("fsGroup", (spec.get("securityContext") or {}))
+
+    def test_escaped_dotted_gatewayconfig_set_flags(self):
+        hostname = config(
+            subprocess_render(
+                [
+                    "--set",
+                    r"gatewayConfig.openshell\.gateway.service_hostname_format=hashed",
+                ]
+            )
+        )["openshell"]["gateway"]
+        self.assertEqual(hostname["service_hostname_format"], "hashed")
+        host_ip = config(
+            subprocess_render(
+                [
+                    "--set",
+                    r"gatewayConfig.openshell\.drivers\.kubernetes.host_gateway_ip=192.0.2.8",
+                ]
+            )
+        )["openshell"]["drivers"]["kubernetes"]
+        self.assertEqual(host_ip["host_gateway_ip"], "192.0.2.8")
 
 
 class InactiveLegacyAliases(unittest.TestCase):
